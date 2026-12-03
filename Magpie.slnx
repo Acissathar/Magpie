@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Magpie.Core/Magpie.Core.csproj" />
+  <Project Path="src/Magpie/Magpie.csproj" />
+</Solution>
