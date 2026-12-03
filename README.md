@@ -2,6 +2,21 @@
 
 A small Windows app for collecting textures, music and sound effects: browse them, filter by tag, search names and notes, play sounds, keep their license, and export smaller or converted copies.
 
+![The texture browser](docs/screenshots/textures.png)
+
+<table>
+  <tr>
+    <td><a href="docs/screenshots/viewer.png"><img src="docs/screenshots/viewer.png" width="280" alt="A texture open in the viewer, with its maps, tags and license"></a></td>
+    <td><a href="docs/screenshots/audio.png"><img src="docs/screenshots/audio.png" width="280" alt="The sound browser"></a></td>
+    <td><a href="docs/screenshots/sound-panel.png"><img src="docs/screenshots/sound-panel.png" width="280" alt="A music track's panel, with its takes, loop and volume"></a></td>
+  </tr>
+  <tr>
+    <td align="center">Texture viewer</td>
+    <td align="center">Sounds</td>
+    <td align="center">Sound details</td>
+  </tr>
+</table>
+
 ## Run
 
 ```
