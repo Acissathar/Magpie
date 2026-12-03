@@ -178,12 +178,12 @@ var reopened = new Library(library.Root, new List<string>(), (_, _) => { });
 Check(reopened.Get(entry.Id).License.Name == "CC0" && reopened.Get(entry.Id).Notes == "notes here", "entry.json round trips");
 
 var outFolder = Path.Combine(root, "out");
-int written = Exporter.Export(library, new ExportRequest([entry.Id], [], 64, ExportFormat.Source, outFolder), _ => { });
+int written = Exporter.Export(library, new ExportRequest([entry.Id], [], [], 64, ExportFormat.Source, outFolder), _ => { });
 var outputs = Directory.GetFiles(outFolder, "*", SearchOption.AllDirectories);
 Check(written == 3 && outputs.Length == 3, $"export wrote three files ({string.Join(", ", outputs.Select(Path.GetFileName))})");
 Check(outputs.Select(ImageCodec.Load).All(p => Math.Max(p.Width, p.Height) <= 64), "exports are 64 px or less");
 Check(outputs.Any(o => o.EndsWith(".png")) && outputs.Any(o => o.EndsWith(".tif")), "psd shrinks to png, tif stays tif");
-Exporter.Export(library, new ExportRequest([entry.Id], [], 0, ExportFormat.Source, Path.Combine(root, "full")), _ => { });
+Exporter.Export(library, new ExportRequest([entry.Id], [], [], 0, ExportFormat.Source, Path.Combine(root, "full")), _ => { });
 var fullSizes = Directory.GetFiles(Path.Combine(root, "full"), "*", SearchOption.AllDirectories).Select(f => new FileInfo(f).Length).Order();
 Check(fullSizes.SequenceEqual(entry.Files.Select(m => m.Bytes).Order()), "full size export copies every map byte for byte");
 Check(FileNames.SafeFileName("con") == "_con" && FileNames.SafeFileName("a:b .") == "a_b", "export folder names avoid device names, bad characters and trailing dots");
@@ -470,10 +470,10 @@ string LibraryFile(Entry e, int i) => library.FilePath(e.Id, e.Files[i].File);
 string ExportedFile(string folderUnder, Entry e, int i, string ext) => Path.Combine(root, folderUnder, e.Name, $"{e.Name}_{i + 1}{ext}");
 var soundEntries = new[] { keysEntry, mixed };
 var sourceOut = Path.Combine(root, "audio-source");
-Exporter.Export(library, new ExportRequest(soundEntries.Select(e => e.Id).ToList(), [], 0, ExportFormat.Source, sourceOut), _ => { });
+Exporter.Export(library, new ExportRequest(soundEntries.Select(e => e.Id).ToList(), [], [], 0, ExportFormat.Source, sourceOut), _ => { });
 Check(soundEntries.All(e => e.Files.Select((f, i) => File.ReadAllBytes(LibraryFile(e, i)).SequenceEqual(File.ReadAllBytes(ExportedFile("audio-source", e, i, Path.GetExtension(f.File))))).All(same => same)), "source export copies sounds byte for byte");
 
-Exporter.Export(library, new ExportRequest(soundEntries.Select(e => e.Id).ToList(), [], 0, ExportFormat.Wav, Path.Combine(root, "audio-wav")), _ => { });
+Exporter.Export(library, new ExportRequest(soundEntries.Select(e => e.Id).ToList(), [], [], 0, ExportFormat.Wav, Path.Combine(root, "audio-wav")), _ => { });
 foreach (var e in soundEntries)
 {
     for (int i = 0; i < e.Files.Count; i++)
@@ -487,7 +487,7 @@ foreach (var e in soundEntries)
     }
 }
 
-Exporter.Export(library, new ExportRequest(soundEntries.Select(e => e.Id).ToList(), [], 0, ExportFormat.Ogg, Path.Combine(root, "audio-ogg")), _ => { });
+Exporter.Export(library, new ExportRequest(soundEntries.Select(e => e.Id).ToList(), [], [], 0, ExportFormat.Ogg, Path.Combine(root, "audio-ogg")), _ => { });
 foreach (var e in soundEntries)
 {
     for (int i = 0; i < e.Files.Count; i++)
@@ -501,7 +501,7 @@ foreach (var e in soundEntries)
 }
 Check(File.ReadAllBytes(LibraryFile(mixed, 0)).SequenceEqual(File.ReadAllBytes(ExportedFile("audio-ogg", mixed, 0, ".ogg"))), "an OGG already within the limits is copied as OGG");
 
-Exporter.Export(library, new ExportRequest([tones.Id], [], 0, ExportFormat.Wav, Path.Combine(root, "audio-tones")), _ => { });
+Exporter.Export(library, new ExportRequest([tones.Id], [], [], 0, ExportFormat.Wav, Path.Combine(root, "audio-tones")), _ => { });
 var keptTone = AudioCodec.Decode(ExportedFile("audio-tones", tones, 0, ".wav"));
 var lostTone = AudioCodec.Decode(ExportedFile("audio-tones", tones, 1, ".wav"));
 double sineRms = 0.5 / Math.Sqrt(2);
@@ -529,10 +529,20 @@ Directory.CreateDirectory(blockedImage);
 Check(Throws(() => ImageCodec.Save(new Pixels(2, 2, new byte[16]), blockedImage)) && !File.Exists(blockedImage + ".part"), "a texture export that fails leaves no .part file");
 
 var labeledOut = Path.Combine(root, "audio-labeled");
-Exporter.Export(library, new ExportRequest([trackEntry.Id, keysEntry.Id], [], 0, ExportFormat.Source, labeledOut), _ => { });
+Exporter.Export(library, new ExportRequest([trackEntry.Id, keysEntry.Id], [], [], 0, ExportFormat.Source, labeledOut), _ => { });
 var labeledNames = Directory.GetFiles(labeledOut, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(labeledOut, f).Replace('\\', '/')).Order().ToList();
 Check(labeledNames.SequenceEqual(["Final Theme/Final Theme_Layers_Loop_Melody.wav", "Final Theme/Final Theme_Orchestral_Loop.wav", "Final Theme/Final Theme_Orchestral_One_Shot.wav", "Final Theme/Final Theme_Retro_Loop.wav", "Keys/Keys_1.wav", "Keys/Keys_2.wav"]),
     $"labeled music files and takes get their stems ({string.Join(", ", labeledNames)})");
+
+var pickedOut = Path.Combine(root, "audio-picked");
+Exporter.Export(library, new ExportRequest([keysEntry.Id], [], [1], 0, ExportFormat.Source, pickedOut), _ => { });
+var pickedNames = Directory.GetFiles(pickedOut, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(pickedOut, f).Replace('\\', '/')).ToList();
+Check(pickedNames.SequenceEqual(["Keys/Keys_2.wav"]), $"exporting only take 2 writes just that take under its own number ({string.Join(", ", pickedNames)})");
+var twins = library.Add(new EntryDetails("Twins", [], "", new LicenseInfo(), Shelf.Music), [new AddedFile(tone, MapKind.Other, "Loop"), new AddedFile(ultrasonic, MapKind.Other, "Loop")], false, [], _ => { });
+var twinsOut = Path.Combine(root, "audio-twins");
+int twinsWritten = Exporter.Export(library, new ExportRequest([twins.Id], [], [1], 0, ExportFormat.Source, twinsOut), _ => { });
+var twinNames = Directory.GetFiles(twinsOut, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(twinsOut, f).Replace('\\', '/')).ToList();
+Check(twinsWritten == 1 && twinNames.SequenceEqual(["Twins/Twins_Loop_2.wav"]), $"the second of two takes with the same label keeps the name a full export gives it ({string.Join(", ", twinNames)})");
 
 Directory.Delete(root, true);
 return Report();

@@ -975,7 +975,7 @@ void Run(string scratch)
     int[] expectedSizes = [0, .. new[] { 8192, 4096, 2048, 1024, 512, 256, 128, 64, 32 }.Where(s => s < largestSide)];
     Check(exporter.sizeBox.Items[0]?.ToString() == "Full size" && exporter.sizeChoices.SequenceEqual(expectedSizes) && exporter.sizeBox.Items.Count == expectedSizes.Length && exporter.sizeBox.SelectedIndex == 0, $"the sizes start at Full size and are all below the largest side of {largestSide} px ({string.Join(", ", exporter.sizeBox.Items.Cast<object>())})");
     Check(exporter.formatBox.Items.Cast<object>().Select(i => i.ToString()).SequenceEqual(["Same as the original", "PNG", "JPG"]) && exporter.folderField.Box.Text == exportRoot && exporter.resultLabel.Text == "", "the format list, the folder and an empty result are shown");
-    Check(exporter.mapsTitle.Visible && exporter.sizeTitle.Visible && !exporter.audioHint.Visible, "a texture export shows the maps and the size and not the audio hint");
+    Check(exporter.picksTitle.Visible && exporter.picksTitle.Text == "MAPS" && exporter.sizeTitle.Visible && !exporter.audioHint.Visible, "a texture export shows the maps and the size and not the audio hint");
     Shot(form, "22-export.png");
     // "/" does not jump to the search box, Tab stays in the dialog, and an arrow key does not move the keyboard behind it
     Native.Char(dialogs.Handle, '/');
@@ -1053,13 +1053,30 @@ void Run(string scratch)
         model.TogglePick(PositionOf(name));
     form.selectionBar.Controls.OfType<FlatButton>().First(b => b.Text == "Export…").PerformClick();
     Pump(100);
-    Check(exporter.titleLabel.Text == "Export 2 sounds" && !exporter.mapsTitle.Visible && !exporter.kindBoxes.Values.Any(b => b.Visible) && !exporter.sizeTitle.Visible && !exporter.sizeBox.Visible && exporter.audioHint.Visible, "a sound export hides the maps and the size and shows the 48 kHz hint");
+    Check(exporter.titleLabel.Text == "Export 2 sounds" && !exporter.picksTitle.Visible && exporter.kindBoxes.Count == 0 && exporter.takeBoxes.Count == 0 && !exporter.sizeTitle.Visible && !exporter.sizeBox.Visible && exporter.audioHint.Visible, "a sound export hides the maps, takes and size and shows the 48 kHz hint");
     Check(exporter.formatBox.Items.Cast<object>().Select(i => i.ToString()).SequenceEqual(["Same as the original", "WAV", "OGG"]), "the sound formats are the original, WAV and OGG");
     Shot(form, "23-export-sounds.png");
     exporter.formatBox.Focus();
     exporter.formatBox.DroppedDown = true;
     Check(exporter.formatBox.DroppedDown && !dialogs.HandleCommonKey(Keys.Escape, exporter.formatBox) && dialogs.IsOpen, "Esc is left to a list while it is open");
     exporter.formatBox.DroppedDown = false;
+    Press(dialogs, Keys.Escape);
+    model.ClearPicks();
+
+    // One sound with several takes: a box per take, all ticked, and none ticked is refused
+    var takesSound = model.Shown.First(e => e.Files.Count > 1);
+    model.TogglePick(model.Shown.IndexOf(takesSound));
+    form.selectionBar.Controls.OfType<FlatButton>().First(b => b.Text == "Export…").PerformClick();
+    Pump(100);
+    Check(exporter.picksTitle.Visible && exporter.picksTitle.Text == "TAKES" && exporter.takeBoxes.Select(b => b.Text).SequenceEqual(takesSound.Files.Select((f, i) => Names.TakeTitle(f.Label, i))) && exporter.takeBoxes.All(b => b.Checked && b.Visible),
+        $"one sound's export lists its takes, all ticked ({string.Join(", ", exporter.takeBoxes.Select(b => b.Text))})");
+    Shot(form, "23b-export-takes.png");
+    foreach (var box in exporter.takeBoxes)
+        box.Checked = false;
+    var takesRoot = exportRoot + " takes";
+    exporter.folderField.Box.Text = takesRoot;
+    exporter.exportButton.PerformClick();
+    Check(toast.Text == "Pick at least one take." && !Directory.Exists(takesRoot), "Export with no take ticked says so and writes nothing");
     Press(dialogs, Keys.Escape);
     model.ClearPicks();
     model.SetSide(BrowseSide.Textures);

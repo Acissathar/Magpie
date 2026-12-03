@@ -2,7 +2,7 @@ using Magpie.Core;
 
 namespace Magpie;
 
-/// <summary>The dialog that exports the picked entries or the open one: which maps, at what size, in what format and into which folder, with the result under the fields. It stays open after an export.</summary>
+/// <summary>The dialog that exports the picked entries or the open one: which maps (or which takes of a single sound), at what size, in what format and into which folder, with the result under the fields. It stays open after an export.</summary>
 sealed class ExportDialog : DialogCard
 {
     // ====================
@@ -16,7 +16,10 @@ sealed class ExportDialog : DialogCard
     // Fields
     // ====================
     internal readonly Dictionary<MapKind, CheckBox> kindBoxes = new();
-    internal readonly Label mapsTitle = FormParts.SectionTitle("Maps");
+    // One box per take, in take order, when the export is a single sound with more than one
+    internal readonly List<CheckBox> takeBoxes = [];
+    // MAPS or TAKES, over the boxes
+    internal readonly Label picksTitle = FormParts.SectionTitle("Maps");
     internal readonly Label sizeTitle = FormParts.SectionTitle("Size (longest side)");
     internal readonly DropDown sizeBox = new();
     internal readonly DropDown formatBox = new();
@@ -28,7 +31,7 @@ sealed class ExportDialog : DialogCard
     internal int[] sizeChoices = [];
     readonly Settings settings;
     readonly Func<Library> requireLibrary;
-    readonly FlowLayoutPanel kindsFlow = new() { AutoSize = true, WrapContents = true };
+    readonly FlowLayoutPanel picksFlow = new() { AutoSize = true, WrapContents = true };
     readonly Label sizeHint;
     readonly Label folderHint;
     readonly Label formatTitle = FormParts.SectionTitle("Format");
@@ -51,14 +54,14 @@ sealed class ExportDialog : DialogCard
     {
         this.settings = settings;
         this.requireLibrary = requireLibrary;
-        Wrap(kindsFlow);
+        Wrap(picksFlow);
         sizeHint = CreateHint(Face.SmallButton, "Textures already this small keep their size. Smaller sizes are averaged down, keeping the shape.");
         audioHint = CreateHint(Face.SmallButton, "WAV and OGG exports above 48 kHz are halved to fit, and WAV is 16-bit. Files already in the chosen format and within those limits, and every file under \"Same as the original\", are copied as they are.");
         folderHint = CreateHint(Face.SmallButton, "");
         resultLabel = CreateHint(Face.Body, "");
         folderRow = FormParts.Row(DockStyle.Fill, 0, folderField, browseButton);
         SetButtons([openButton], [dismissButton, exportButton]);
-        SetSections(mapsTitle, kindsFlow, sizeTitle, sizeBox, sizeHint, formatTitle, formatBox, audioHint, folderTitle, folderRow, folderHint, resultLabel);
+        SetSections(picksTitle, picksFlow, sizeTitle, sizeBox, sizeHint, formatTitle, formatBox, audioHint, folderTitle, folderRow, folderHint, resultLabel);
         openButton.Click += HandleOpenClicked;
         browseButton.Click += HandleBrowseClicked;
         exportButton.Click += HandleExportClicked;
@@ -84,9 +87,10 @@ sealed class ExportDialog : DialogCard
 
     async void HandleExportClicked(object? sender, EventArgs e)
     {
-        var kinds = isAudio ? [] : kindBoxes.Where(pair => pair.Value.Checked).Select(pair => pair.Key).ToList();
+        var kinds = kindBoxes.Where(pair => pair.Value.Checked).Select(pair => pair.Key).ToList();
+        var takes = Enumerable.Range(0, takeBoxes.Count).Where(i => takeBoxes[i].Checked).ToList();
         var folder = folderField.Box.Text.Trim();
-        if (ValidationMessage(kinds, folder) is { } message)
+        if (ValidationMessage(kinds, takes, folder) is { } message)
         {
             toast(message, true);
             return;
@@ -110,7 +114,7 @@ sealed class ExportDialog : DialogCard
             settings.ExportFolder = folder;
             settings.Save();
             var library = requireLibrary();
-            var request = new ExportRequest(entryIds, kinds, maxSide, format, folder);
+            var request = new ExportRequest(entryIds, kinds, takes, maxSide, format, folder);
             int count = await Task.Run(() => Exporter.Export(library, request, ReportProgress));
             resultLabel.Text = $"Wrote {Names.Plural(count, "file")} to {folder}";
         }
@@ -136,7 +140,16 @@ sealed class ExportDialog : DialogCard
         isAudio = entries.Count > 0 && entries.All(e => e.Shelf.IsSound());
         var word = Names.EntryWord(isAudio);
         titleLabel.Text = entries.Count == 1 ? $"Export {entries[0].Name}" : $"Export {Names.Plural(entries.Count, word)}";
-        mapsTitle.Visible = kindsFlow.Visible = sizeTitle.Visible = sizeBox.Visible = sizeHint.Visible = !isAudio;
+        // A disposed control leaves its parent
+        foreach (var box in kindBoxes.Values.Concat(takeBoxes))
+            box.Dispose();
+        kindBoxes.Clear();
+        takeBoxes.Clear();
+        if (isAudio && entries.Count == 1 && entries[0].Files.Count > 1)
+            FillTakes(entries[0]);
+        picksTitle.Text = isAudio ? "TAKES" : "MAPS";
+        picksTitle.Visible = picksFlow.Visible = !isAudio || takeBoxes.Count > 0;
+        sizeTitle.Visible = sizeBox.Visible = sizeHint.Visible = !isAudio;
         audioHint.Visible = isAudio;
         folderHint.Text = $"Each {word} gets its own subfolder. Files with the same names are replaced.";
         formats = isAudio ? AudioFormats : TextureFormats;
@@ -158,24 +171,26 @@ sealed class ExportDialog : DialogCard
     {
         base.ApplyScale();
         int pad = Palette.Scale(FieldPadding, this), gap = Palette.Scale(8, this), tight = Palette.Scale(5, this), step = Palette.Scale(6, this);
-        FormParts.ScaleSectionTitles(this, mapsTitle, sizeTitle, formatTitle, folderTitle);
+        FormParts.ScaleSectionTitles(this, picksTitle, sizeTitle, formatTitle, folderTitle);
         sizeBox.Font = formatBox.Font = Faces.Get(Face.Body, this);
-        kindsFlow.Margin = new Padding(pad, 0, pad, gap);
+        picksFlow.Margin = new Padding(pad, 0, pad, gap);
         foreach (var field in new Control[] { sizeBox, formatBox, folderRow })
             field.Margin = new Padding(pad, 0, pad, tight);
         folderField.Margin = new Padding(0, 0, step, 0);
-        foreach (var box in kindBoxes.Values)
-            StyleKindBox(box);
+        foreach (var box in kindBoxes.Values.Concat(takeBoxes))
+            StylePickBox(box);
     }
 
     // ====================
     // Internal Helpers
     // ====================
     // The text of the message that says why the request can't be made, or null when it can
-    string? ValidationMessage(List<MapKind> kinds, string folder)
+    string? ValidationMessage(List<MapKind> kinds, List<int> takes, string folder)
     {
         if (!isAudio && kinds.Count == 0)
             return "Pick at least one map.";
+        if (takeBoxes.Count > 0 && takes.Count == 0)
+            return "Pick at least one take.";
         if (folder.Length == 0)
             return "Pick a folder to export to.";
         return Path.IsPathFullyQualified(folder) ? null : @"Pick a full folder path for the export, such as D:\Exports.";
@@ -184,18 +199,8 @@ sealed class ExportDialog : DialogCard
     // The maps the entries have, all ticked, and the sizes below their largest side, starting at the one saved last
     void FillTextureOptions(List<Entry> entries)
     {
-        // A disposed control leaves its parent
-        foreach (var box in kindBoxes.Values)
-            box.Dispose();
-        kindBoxes.Clear();
         foreach (var kind in Enum.GetValues<MapKind>().Where(k => entries.Any(e => e.Files.Any(f => f.Kind == k))))
-        {
-            var box = FormParts.CheckBox(Names.Kind(kind));
-            box.Checked = true;
-            StyleKindBox(box);
-            kindBoxes[kind] = box;
-            kindsFlow.Controls.Add(box);
-        }
+            kindBoxes[kind] = AddPickBox(Names.Kind(kind));
         int largest = entries.SelectMany(e => e.Files).Select(f => Math.Max(f.Width, f.Height)).DefaultIfEmpty(0).Max();
         sizeChoices = [0, .. SizeSteps.Where(s => s < largest)];
         sizeBox.Items.Clear();
@@ -204,7 +209,24 @@ sealed class ExportDialog : DialogCard
         sizeBox.SelectedIndex = Math.Max(0, Array.IndexOf(sizeChoices, settings.ExportSize));
     }
 
-    void StyleKindBox(CheckBox box)
+    // The sound's takes by the names the sound panel gives them, all ticked
+    void FillTakes(Entry sound)
+    {
+        for (int i = 0; i < sound.Files.Count; i++)
+            takeBoxes.Add(AddPickBox(Names.TakeTitle(sound.Files[i].Label, i)));
+    }
+
+    // A ticked box at the end of the maps or takes
+    CheckBox AddPickBox(string text)
+    {
+        var box = FormParts.CheckBox(text);
+        box.Checked = true;
+        StylePickBox(box);
+        picksFlow.Controls.Add(box);
+        return box;
+    }
+
+    void StylePickBox(CheckBox box)
     {
         box.Font = Faces.Get(Face.Body, this);
         box.Margin = new Padding(0, 0, Palette.Scale(FieldPadding, this), Palette.Scale(4, this));

@@ -11,8 +11,8 @@ public enum ExportFormat
     Ogg,
 }
 
-/// <summary>What to export: which entries and map kinds (empty means all; sounds ignore it), the longest side in pixels (0 keeps full size; sounds ignore it), the format and the folder.</summary>
-public sealed record ExportRequest(List<string> EntryIds, List<MapKind> Kinds, int MaxSide, ExportFormat Format, string OutputFolder);
+/// <summary>What to export: which entries, map kinds (empty means all; sounds ignore it) and take positions counted from 0 (empty means all; textures ignore it), the longest side in pixels (0 keeps full size; sounds ignore it), the format and the folder.</summary>
+public sealed record ExportRequest(List<string> EntryIds, List<MapKind> Kinds, List<int> Takes, int MaxSide, ExportFormat Format, string OutputFolder);
 
 /// <summary>Writes copies of library files into an output folder, one subfolder per entry: maps shrunk to a chosen size, sounds converted to WAV or OGG.</summary>
 public static class Exporter
@@ -23,26 +23,34 @@ public static class Exporter
     /// <summary>Exports the request and returns how many files were written. Files with the same names in the output folder are replaced.</summary>
     public static int Export(Library library, ExportRequest request, Action<string> progress)
     {
+        // Every take of a sound is listed, picked or not, so a picked take's name is the one a full export gives it
         var jobs = request.EntryIds.Select(library.Get)
             .SelectMany(entry => entry.Files
-                .Select((file, index) => (Entry: entry, File: file, Take: index + 1))
+                .Select((file, index) => (Entry: entry, File: file, Take: index + 1,
+                    Picked: !entry.Shelf.IsSound() || request.Takes.Count == 0 || request.Takes.Contains(index)))
                 .Where(job => job.Entry.Shelf.IsSound() || request.Kinds.Count == 0 || request.Kinds.Contains(job.File.Kind)))
             .ToList();
+        int total = jobs.Count(job => job.Picked);
         var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int done = 0;
-        foreach (var (entry, file, take) in jobs)
+        foreach (var (entry, file, take, picked) in jobs)
         {
-            progress($"Exporting {++done} of {jobs.Count}: {entry.Name}" + (entry.Shelf.IsSound() ? "" : $" {file.Kind}"));
-            var source = library.FilePath(entry.Id, file.File);
             var entryName = FileNames.SafeFileName(entry.Name);
             var folder = Path.Combine(request.OutputFolder, entryName);
+            if (!picked)
+            {
+                ClaimTarget(usedNames, folder, SoundStem(file, take, entryName), SoundExtension(file, request.Format));
+                continue;
+            }
+            progress($"Exporting {++done} of {total}: {entry.Name}" + (entry.Shelf.IsSound() ? "" : $" {file.Kind}"));
+            var source = library.FilePath(entry.Id, file.File);
             Directory.CreateDirectory(folder);
             if (entry.Shelf.IsSound())
                 ExportSound(source, file, take, request.Format, folder, entryName, usedNames);
             else
                 ExportMap(source, file, request, folder, entryName, usedNames);
         }
-        return jobs.Count;
+        return total;
     }
 
     // ====================
@@ -74,19 +82,11 @@ public static class Exporter
         ImageCodec.Save(pixels, target);
     }
 
-    // A take is named by its place in the entry; a labeled music file by its label's words
     static void ExportSound(string source, EntryFile sound, int take, ExportFormat format, string folder, string entryName, HashSet<string> usedNames)
     {
         var sourceExt = Path.GetExtension(sound.File).ToLowerInvariant();
-        var ext = format switch
-        {
-            ExportFormat.Source => sourceExt,
-            ExportFormat.Wav => ".wav",
-            ExportFormat.Ogg => ".ogg",
-            _ => throw new ArgumentException($"{format} isn't a sound format"),
-        };
-        var stem = sound.Label.Length > 0 ? $"{entryName}_{string.Join('_', FileNames.Words(sound.Label))}" : $"{entryName}_{take}";
-        var target = ClaimTarget(usedNames, folder, stem, ext);
+        var ext = SoundExtension(sound, format);
+        var target = ClaimTarget(usedNames, folder, SoundStem(sound, take, entryName), ext);
 
         if (ext == sourceExt && (format == ExportFormat.Source || !AudioCodec.NeedsConversion(source)))
         {
@@ -99,6 +99,18 @@ public static class Exporter
         else
             AudioCodec.WriteOgg(samples, target);
     }
+
+    // A take is named by its place in the entry; a labeled music file by its label's words
+    static string SoundStem(EntryFile sound, int take, string entryName) =>
+        sound.Label.Length > 0 ? $"{entryName}_{string.Join('_', FileNames.Words(sound.Label))}" : $"{entryName}_{take}";
+
+    static string SoundExtension(EntryFile sound, ExportFormat format) => format switch
+    {
+        ExportFormat.Source => Path.GetExtension(sound.File).ToLowerInvariant(),
+        ExportFormat.Wav => ".wav",
+        ExportFormat.Ogg => ".ogg",
+        _ => throw new ArgumentException($"{format} isn't a sound format"),
+    };
 
     // The path for the file, numbered from 2 when an earlier export in this run took the name
     static string ClaimTarget(HashSet<string> usedNames, string folder, string stem, string ext)
