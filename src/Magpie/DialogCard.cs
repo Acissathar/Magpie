@@ -116,9 +116,12 @@ abstract class DialogCard : Panel
     /// <summary>Puts the sections in the body, top to bottom; each takes the column's width and the height it needs.</summary>
     protected void SetSections(params Control[] sections)
     {
-        content.Controls.AddRange(sections);
-        foreach (var section in sections)
-            section.Dock = DockStyle.Fill;
+        // Each section keeps its own row, since a table gives a hidden control's cell to whichever control is shown first
+        for (int row = 0; row < sections.Length; row++)
+        {
+            sections[row].Dock = DockStyle.Fill;
+            content.Controls.Add(sections[row], 0, row);
+        }
     }
 
     /// <summary>Puts the buttons in the footer: the left ones, then the space, then the right ones.</summary>

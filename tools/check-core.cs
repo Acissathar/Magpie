@@ -178,12 +178,12 @@ var reopened = new Library(library.Root, new List<string>(), (_, _) => { });
 Check(reopened.Get(entry.Id).License.Name == "CC0" && reopened.Get(entry.Id).Notes == "notes here", "entry.json round trips");
 
 var outFolder = Path.Combine(root, "out");
-int written = Exporter.Export(library, new ExportRequest([entry.Id], [], [], 64, ExportFormat.Source, outFolder), _ => { });
+int written = Exporter.Export(library, new ExportRequest([entry.Id], [], [], 64, ExportFormat.Source, [], outFolder), _ => { }).Count;
 var outputs = Directory.GetFiles(outFolder, "*", SearchOption.AllDirectories);
 Check(written == 3 && outputs.Length == 3, $"export wrote three files ({string.Join(", ", outputs.Select(Path.GetFileName))})");
 Check(outputs.Select(ImageCodec.Load).All(p => Math.Max(p.Width, p.Height) <= 64), "exports are 64 px or less");
 Check(outputs.Any(o => o.EndsWith(".png")) && outputs.Any(o => o.EndsWith(".tif")), "psd shrinks to png, tif stays tif");
-Exporter.Export(library, new ExportRequest([entry.Id], [], [], 0, ExportFormat.Source, Path.Combine(root, "full")), _ => { });
+Exporter.Export(library, new ExportRequest([entry.Id], [], [], 0, ExportFormat.Source, [], Path.Combine(root, "full")), _ => { });
 var fullSizes = Directory.GetFiles(Path.Combine(root, "full"), "*", SearchOption.AllDirectories).Select(f => new FileInfo(f).Length).Order();
 Check(fullSizes.SequenceEqual(entry.Files.Select(m => m.Bytes).Order()), "full size export copies every map byte for byte");
 Check(FileNames.SafeFileName("con") == "_con" && FileNames.SafeFileName("a:b .") == "a_b", "export folder names avoid device names, bad characters and trailing dots");
@@ -457,9 +457,9 @@ Directory.CreateDirectory(synthFolder);
 var tone = Path.Combine(synthFolder, "tone.wav");
 var ultrasonic = Path.Combine(synthFolder, "ultrasonic.wav");
 var floatTone = Path.Combine(synthFolder, "float.wav");
-WriteWav(tone, 96000, Sine(96000, 1000, 0.5), 24, false, false);
-WriteWav(ultrasonic, 96000, Sine(96000, 30000, 0.5), 24, false, false);
-WriteWav(floatTone, 44100, Sine(44100, 1000, 0.5), 32, true, true);
+WriteWav(tone, 96000, Sine(96000, 1000, 0.5, 0.5), 24, false, false);
+WriteWav(ultrasonic, 96000, Sine(96000, 30000, 0.5, 0.5), 24, false, false);
+WriteWav(floatTone, 44100, Sine(44100, 1000, 0.5, 0.5), 32, true, true);
 var floatSamples = AudioCodec.Decode(floatTone);
 var toneSamples = AudioCodec.Decode(tone);
 Check(floatSamples.SampleRate == 44100 && Math.Abs(floatSamples.Data.Max() - 0.5) < 0.001 && toneSamples.SampleRate == 96000 && Math.Abs(toneSamples.Data.Max() - 0.5) < 0.001, "the decoder reads extensible float and 24-bit WAVs");
@@ -470,10 +470,10 @@ string LibraryFile(Entry e, int i) => library.FilePath(e.Id, e.Files[i].File);
 string ExportedFile(string folderUnder, Entry e, int i, string ext) => Path.Combine(root, folderUnder, e.Name, $"{e.Name}_{i + 1}{ext}");
 var soundEntries = new[] { keysEntry, mixed };
 var sourceOut = Path.Combine(root, "audio-source");
-Exporter.Export(library, new ExportRequest(soundEntries.Select(e => e.Id).ToList(), [], [], 0, ExportFormat.Source, sourceOut), _ => { });
+Exporter.Export(library, new ExportRequest(soundEntries.Select(e => e.Id).ToList(), [], [], 0, ExportFormat.Source, [], sourceOut), _ => { });
 Check(soundEntries.All(e => e.Files.Select((f, i) => File.ReadAllBytes(LibraryFile(e, i)).SequenceEqual(File.ReadAllBytes(ExportedFile("audio-source", e, i, Path.GetExtension(f.File))))).All(same => same)), "source export copies sounds byte for byte");
 
-Exporter.Export(library, new ExportRequest(soundEntries.Select(e => e.Id).ToList(), [], [], 0, ExportFormat.Wav, Path.Combine(root, "audio-wav")), _ => { });
+Exporter.Export(library, new ExportRequest(soundEntries.Select(e => e.Id).ToList(), [], [], 0, ExportFormat.Wav, [], Path.Combine(root, "audio-wav")), _ => { });
 foreach (var e in soundEntries)
 {
     for (int i = 0; i < e.Files.Count; i++)
@@ -487,7 +487,7 @@ foreach (var e in soundEntries)
     }
 }
 
-Exporter.Export(library, new ExportRequest(soundEntries.Select(e => e.Id).ToList(), [], [], 0, ExportFormat.Ogg, Path.Combine(root, "audio-ogg")), _ => { });
+Exporter.Export(library, new ExportRequest(soundEntries.Select(e => e.Id).ToList(), [], [], 0, ExportFormat.Ogg, [], Path.Combine(root, "audio-ogg")), _ => { });
 foreach (var e in soundEntries)
 {
     for (int i = 0; i < e.Files.Count; i++)
@@ -501,7 +501,7 @@ foreach (var e in soundEntries)
 }
 Check(File.ReadAllBytes(LibraryFile(mixed, 0)).SequenceEqual(File.ReadAllBytes(ExportedFile("audio-ogg", mixed, 0, ".ogg"))), "an OGG already within the limits is copied as OGG");
 
-Exporter.Export(library, new ExportRequest([tones.Id], [], [], 0, ExportFormat.Wav, Path.Combine(root, "audio-tones")), _ => { });
+Exporter.Export(library, new ExportRequest([tones.Id], [], [], 0, ExportFormat.Wav, [], Path.Combine(root, "audio-tones")), _ => { });
 var keptTone = AudioCodec.Decode(ExportedFile("audio-tones", tones, 0, ".wav"));
 var lostTone = AudioCodec.Decode(ExportedFile("audio-tones", tones, 1, ".wav"));
 double sineRms = 0.5 / Math.Sqrt(2);
@@ -529,20 +529,73 @@ Directory.CreateDirectory(blockedImage);
 Check(Throws(() => ImageCodec.Save(new Pixels(2, 2, new byte[16]), blockedImage)) && !File.Exists(blockedImage + ".part"), "a texture export that fails leaves no .part file");
 
 var labeledOut = Path.Combine(root, "audio-labeled");
-Exporter.Export(library, new ExportRequest([trackEntry.Id, keysEntry.Id], [], [], 0, ExportFormat.Source, labeledOut), _ => { });
+Exporter.Export(library, new ExportRequest([trackEntry.Id, keysEntry.Id], [], [], 0, ExportFormat.Source, [], labeledOut), _ => { });
 var labeledNames = Directory.GetFiles(labeledOut, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(labeledOut, f).Replace('\\', '/')).Order().ToList();
 Check(labeledNames.SequenceEqual(["Final Theme/Final Theme_Layers_Loop_Melody.wav", "Final Theme/Final Theme_Orchestral_Loop.wav", "Final Theme/Final Theme_Orchestral_One_Shot.wav", "Final Theme/Final Theme_Retro_Loop.wav", "Keys/Keys_1.wav", "Keys/Keys_2.wav"]),
     $"labeled music files and takes get their stems ({string.Join(", ", labeledNames)})");
 
 var pickedOut = Path.Combine(root, "audio-picked");
-Exporter.Export(library, new ExportRequest([keysEntry.Id], [], [1], 0, ExportFormat.Source, pickedOut), _ => { });
+Exporter.Export(library, new ExportRequest([keysEntry.Id], [], [1], 0, ExportFormat.Source, [], pickedOut), _ => { });
 var pickedNames = Directory.GetFiles(pickedOut, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(pickedOut, f).Replace('\\', '/')).ToList();
 Check(pickedNames.SequenceEqual(["Keys/Keys_2.wav"]), $"exporting only take 2 writes just that take under its own number ({string.Join(", ", pickedNames)})");
 var twins = library.Add(new EntryDetails("Twins", [], "", new LicenseInfo(), Shelf.Music), [new AddedFile(tone, MapKind.Other, "Loop"), new AddedFile(ultrasonic, MapKind.Other, "Loop")], false, [], _ => { });
 var twinsOut = Path.Combine(root, "audio-twins");
-int twinsWritten = Exporter.Export(library, new ExportRequest([twins.Id], [], [1], 0, ExportFormat.Source, twinsOut), _ => { });
+int twinsWritten = Exporter.Export(library, new ExportRequest([twins.Id], [], [1], 0, ExportFormat.Source, [], twinsOut), _ => { }).Count;
 var twinNames = Directory.GetFiles(twinsOut, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(twinsOut, f).Replace('\\', '/')).ToList();
 Check(twinsWritten == 1 && twinNames.SequenceEqual(["Twins/Twins_Loop_2.wav"]), $"the second of two takes with the same label keeps the name a full export gives it ({string.Join(", ", twinNames)})");
+
+// ====================
+// Loudness
+// ====================
+// Stereo 1 kHz sine segments, each a level in dBFS and a length in seconds, one after another
+Samples SineSegments(int rate, params (double Dbfs, double Seconds)[] segments) =>
+    new([.. segments.SelectMany(s => Sine(rate, 1000, s.Seconds, Math.Pow(10, s.Dbfs / 20))).SelectMany(v => new[] { (float)v, (float)v })], rate, 2);
+// EBU Tech 3341 test cases 1 to 4; each expects its integrated loudness within 0.1 LU
+foreach (int rate in new[] { 44100, 48000 })
+{
+    var cases = new (string Name, double Expected, Samples Signal)[]
+    {
+        ("case 1", -23, SineSegments(rate, (-23, 20))),
+        ("case 2", -33, SineSegments(rate, (-33, 20))),
+        ("case 3 (relative gate)", -23, SineSegments(rate, (-36, 10), (-23, 60), (-36, 10))),
+        ("case 4 (both gates)", -23, SineSegments(rate, (-72, 10), (-36, 10), (-23, 60), (-36, 10), (-72, 10))),
+    };
+    foreach (var (name, expected, signal) in cases)
+    {
+        double measured = Loudness.Measure(signal);
+        Check(Math.Abs(measured - expected) <= 0.1, $"EBU Tech 3341 {name} at {rate} Hz reads {measured:F2} LUFS (expected {expected})");
+    }
+}
+double shortRead = Loudness.Measure(SineSegments(48000, (-23, 0.2)));
+Check(Math.Abs(shortRead + 23) <= 0.2, $"a 0.2 s sine at -23 dBFS is measured whole at {shortRead:F2} LUFS");
+var silence = new Samples(new float[48000 * 2], 48000, 2);
+Check(double.IsNegativeInfinity(Loudness.Measure(silence)) && Loudness.Level(silence, -18).Samples == silence, "silence has no loudness and is left as it is");
+
+// A 5 ms burst in a second of silence is 19 dB quieter than its peak, so -18 LUFS would clip it
+var burst = SineSegments(48000, (double.NegativeInfinity, 0.5), (-20, 0.005), (double.NegativeInfinity, 0.495));
+var quietPath = Path.Combine(synthFolder, "quiet.wav");
+var burstPath = Path.Combine(synthFolder, "burst.wav");
+var silentPath = Path.Combine(synthFolder, "silent.wav");
+AudioCodec.WriteWav(SineSegments(48000, (-40, 2)), quietPath);
+AudioCodec.WriteWav(burst, burstPath);
+AudioCodec.WriteWav(silence, silentPath);
+var levels = library.Add(new EntryDetails("Levels", [], "", new LicenseInfo(), Shelf.Sfx),
+    [new AddedFile(quietPath, MapKind.Other, ""), new AddedFile(burstPath, MapKind.Other, ""), new AddedFile(silentPath, MapKind.Other, ""), new AddedFile(Path.Combine(audioSamples, "05_door_open_1.mp3"), MapKind.Other, "")], false, [], _ => { });
+var score = library.Add(new EntryDetails("Score", [], "", new LicenseInfo(), Shelf.Music), [new AddedFile(quietPath, MapKind.Other, "")], false, [], _ => { });
+var levelResult = Exporter.Export(library, new ExportRequest([levels.Id, score.Id], [], [], 0, ExportFormat.Source, new() { [Shelf.Sfx] = -18 }, Path.Combine(root, "audio-levels")), _ => { });
+Check(File.ReadAllBytes(LibraryFile(score, 0)).SequenceEqual(File.ReadAllBytes(ExportedFile("audio-levels", score, 0, ".wav"))), "music with no target of its own is copied as recorded while SFX are leveled");
+Exporter.Export(library, new ExportRequest([score.Id], [], [], 0, ExportFormat.Source, new() { [Shelf.Music] = -23 }, Path.Combine(root, "audio-score")), _ => { });
+double scoreAfter = Loudness.Measure(AudioCodec.Decode(ExportedFile("audio-score", score, 0, ".wav")));
+Check(Math.Abs(scoreAfter + 23) <= 0.1, $"music levels to its own target ({scoreAfter:F2} LUFS for -23)");
+var leveled = Enumerable.Range(0, 4).Select(i => AudioCodec.Decode(ExportedFile("audio-levels", levels, i, ".wav"))).ToList();
+double quietAfter = Loudness.Measure(leveled[0]);
+Check(Math.Abs(quietAfter + 18) <= 0.1, $"a -40 LUFS tone exports at {quietAfter:F2} LUFS for a -18 target");
+float burstPeak = leveled[1].Data.Max(Math.Abs);
+var burstCap = levelResult.Capped.FirstOrDefault(c => c.Name == "Levels_2");
+Check(burstCap is not null && burstPeak <= Math.Pow(10, Loudness.PeakCeiling / 20) + 2 / 32768.0 && Math.Abs(burstCap.Lufs - Loudness.Measure(leveled[1])) <= 0.1,
+    $"a burst that would clip stops at a {20 * Math.Log10(burstPeak):F2} dBFS peak and is listed at {burstCap?.Lufs:F2} LUFS");
+Check(leveled[2].Data.Max(Math.Abs) <= 2 / 32768.0, "a silent take exports silent");
+Check(levelResult.Count == 5 && leveled[3].SampleRate > 0, "a leveled MP3 under \"Same as the original\" exports as WAV");
 
 Directory.Delete(root, true);
 return Report();

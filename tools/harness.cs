@@ -44,7 +44,7 @@ static class Harness
     // ====================
     // Test Sounds
     // ====================
-    public static double[] Sine(int rate, double hertz, double seconds) => Enumerable.Range(0, (int)(rate * seconds)).Select(i => 0.5 * Math.Sin(2 * Math.PI * hertz * i / rate)).ToArray();
+    public static double[] Sine(int rate, double hertz, double seconds, double amplitude) => Enumerable.Range(0, (int)(rate * seconds)).Select(i => amplitude * Math.Sin(2 * Math.PI * hertz * i / rate)).ToArray();
 
     // Writes one channel of values in -1 to 1 as 16 or 24 bit PCM, or as 32 bit float; extensible uses the WAVE_FORMAT_EXTENSIBLE header
     public static void WriteWav(string path, int rate, double[] values, int bits, bool isFloat, bool extensible)

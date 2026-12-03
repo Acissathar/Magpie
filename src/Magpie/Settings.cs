@@ -43,6 +43,10 @@ sealed class Settings
     public int ExportSize { get; set; }
     public ExportFormat ExportFormat { get; set; } = ExportFormat.Source;
     public ExportFormat ExportAudioFormat { get; set; } = ExportFormat.Source;
+    /// <summary>The loudness in LUFS exported sound effects are leveled to; null keeps them as recorded.</summary>
+    public int? ExportSfxLoudness { get; set; }
+    /// <summary>The loudness in LUFS exported music is leveled to; null keeps it as recorded.</summary>
+    public int? ExportMusicLoudness { get; set; }
 
     public static string DefaultPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Magpie", "settings.json");
 

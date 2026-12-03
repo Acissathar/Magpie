@@ -975,7 +975,7 @@ void Run(string scratch)
     int[] expectedSizes = [0, .. new[] { 8192, 4096, 2048, 1024, 512, 256, 128, 64, 32 }.Where(s => s < largestSide)];
     Check(exporter.sizeBox.Items[0]?.ToString() == "Full size" && exporter.sizeChoices.SequenceEqual(expectedSizes) && exporter.sizeBox.Items.Count == expectedSizes.Length && exporter.sizeBox.SelectedIndex == 0, $"the sizes start at Full size and are all below the largest side of {largestSide} px ({string.Join(", ", exporter.sizeBox.Items.Cast<object>())})");
     Check(exporter.formatBox.Items.Cast<object>().Select(i => i.ToString()).SequenceEqual(["Same as the original", "PNG", "JPG"]) && exporter.folderField.Box.Text == exportRoot && exporter.resultLabel.Text == "", "the format list, the folder and an empty result are shown");
-    Check(exporter.picksTitle.Visible && exporter.picksTitle.Text == "MAPS" && exporter.sizeTitle.Visible && !exporter.audioHint.Visible, "a texture export shows the maps and the size and not the audio hint");
+    Check(exporter.picksTitle.Visible && exporter.picksTitle.Text == "MAPS" && exporter.sizeTitle.Visible && !exporter.audioHint.Visible && !exporter.sfxLoudnessBox.Visible && !exporter.musicLoudnessBox.Visible, "a texture export shows the maps and the size and not the audio hint or loudness");
     Shot(form, "22-export.png");
     // "/" does not jump to the search box, Tab stays in the dialog, and an arrow key does not move the keyboard behind it
     Native.Char(dialogs.Handle, '/');
@@ -1055,11 +1055,32 @@ void Run(string scratch)
     Pump(100);
     Check(exporter.titleLabel.Text == "Export 2 sounds" && !exporter.picksTitle.Visible && exporter.kindBoxes.Count == 0 && exporter.takeBoxes.Count == 0 && !exporter.sizeTitle.Visible && !exporter.sizeBox.Visible && exporter.audioHint.Visible, "a sound export hides the maps, takes and size and shows the 48 kHz hint");
     Check(exporter.formatBox.Items.Cast<object>().Select(i => i.ToString()).SequenceEqual(["Same as the original", "WAV", "OGG"]), "the sound formats are the original, WAV and OGG");
+    // Door Open moved to the Music shelf in the sound panel checks, so this export holds music and SFX
+    Check(exporter.sfxLoudnessBox.Visible && exporter.musicLoudnessBox.Visible && exporter.sfxLoudnessBox.Items.Cast<object>().Select(i => i.ToString()).SequenceEqual(["As recorded", "-14 LUFS", "-16 LUFS", "-18 LUFS", "-20 LUFS", "-23 LUFS"])
+        && exporter.sfxLoudnessBox.SelectedIndex == 0 && exporter.musicLoudnessBox.SelectedIndex == 0, "an export of music and SFX offers a loudness for each, starting as recorded");
     Shot(form, "23-export-sounds.png");
     exporter.formatBox.Focus();
     exporter.formatBox.DroppedDown = true;
     Check(exporter.formatBox.DroppedDown && !dialogs.HandleCommonKey(Keys.Escape, exporter.formatBox) && dialogs.IsOpen, "Esc is left to a list while it is open");
     exporter.formatBox.DroppedDown = false;
+    var leveledRoot = exportRoot + " leveled";
+    exporter.folderField.Box.Text = leveledRoot;
+    exporter.sfxLoudnessBox.SelectedIndex = 3;
+    exporter.exportButton.PerformClick();
+    Check(WaitFor(() => exporter.resultLabel.Text.StartsWith("Wrote")) && Directory.EnumerateFiles(leveledRoot, "*", SearchOption.AllDirectories).Any(), $"a leveled sound export finishes (\"{exporter.resultLabel.Text}\")");
+    Shot(form, "23a-export-leveled.png");
+    Press(dialogs, Keys.Escape);
+    form.selectionBar.Controls.OfType<FlatButton>().First(b => b.Text == "Export…").PerformClick();
+    Pump(100);
+    var savedLoudness = Settings.Load(settingsPath);
+    Check(exporter.sfxLoudnessBox.SelectedIndex == 3 && savedLoudness.ExportSfxLoudness == -18 && savedLoudness.ExportMusicLoudness == null, "reopening shows the saved SFX loudness, and music keeps its own");
+    Press(dialogs, Keys.Escape);
+    model.ClearPicks();
+    model.TogglePick(PositionOf("Footsteps"));
+    form.selectionBar.Controls.OfType<FlatButton>().First(b => b.Text == "Export…").PerformClick();
+    Pump(100);
+    Check(exporter.sfxLoudnessBox.Visible && !exporter.musicLoudnessBox.Visible && exporter.sfxLoudnessBox.SelectedIndex == 3, "an SFX-only export shows only the SFX loudness, at its saved level");
+    Shot(form, "23c-export-sfx-only.png");
     Press(dialogs, Keys.Escape);
     model.ClearPicks();
 
@@ -1090,6 +1111,7 @@ void Run(string scratch)
     viewerExport.PerformClick();
     Pump(100);
     Check(dialogs.IsOpen && viewer.IsOpen && exporter.titleLabel.Text == $"Export {overEntry.Name}" && exporter.sizeBox.Items[0]?.ToString() == $"Full size ({overEntry.Files.Max(f => Math.Max(f.Width, f.Height))} px)", $"Export in the viewer panel opens the dialog over the viewer for that texture (\"{exporter.titleLabel.Text}\")");
+    Shot(form, "24b-export-after-sounds.png");
     Press(dialogs, Keys.Right);
     Press(dialogs, Keys.D2);
     Press(dialogs, Keys.T);
@@ -1127,7 +1149,7 @@ void Run(string scratch)
         }
         image.Save(path);
     }
-    void WriteSound(string path, double seconds, int hertz) => WriteWav(path, 8000, Sine(8000, hertz, seconds), 16, false, false);
+    void WriteSound(string path, double seconds, int hertz) => WriteWav(path, 8000, Sine(8000, hertz, seconds, 0.5), 16, false, false);
     // Three textures (one with three maps) and two sounds, all unlike anything in the library
     string MakeMixedSet()
     {
